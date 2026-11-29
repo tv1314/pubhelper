@@ -119,9 +119,11 @@ function fillForm(c) {
   $('#pwSaved').hidden = !v.password_set;
   $('#vpsPass').placeholder = v.password_set ? '已保存密码，留空沿用' : 'SSH 登录密码';
 
-  $('#domain').value = c.domain || '';
+  const rawDoms = (c.domains && c.domains.length) ? c.domains : (c.domain ? [c.domain] : []);
+  renderDomains(rawDoms.map((x) => ((typeof x === 'string')
+    ? { name: x, https: !!c.use_https }
+    : { name: x.name || '', https: !!x.https })));
   $('#email').value = c.email || '';
-  $('#useHttps').checked = !!c.use_https;
 
   syncAuthRows();
   syncHttpsRow();
@@ -134,12 +136,42 @@ function syncAuthRows() {
   $('#keyField').hidden = !key;
 }
 
-function syncHttpsRow() {
-  $('#emailRow').hidden = !$('#useHttps').checked;
+/* ---------- 域名列表：每行一个域名 + 是否启用 HTTPS ---------- */
+function renderDomains(list) {
+  const rows = (list && list.length) ? list : [{ name: '', https: false }];
+  $('#domainList').innerHTML = rows.map((d, i) =>
+    '<div class="domrow" data-i="' + i + '">'
+    + '<input class="input dom-name" value="' + esc(d.name || '') + '"'
+    + ' placeholder="nas.example.com" autocomplete="off">'
+    + '<label class="chk"><input type="checkbox" class="dom-https"'
+    + (d.https ? ' checked' : '') + '><span>启用 HTTPS</span></label>'
+    + (rows.length > 1 ? '<button class="btn ghost small dom-del" type="button">删除</button>' : '')
+    + '</div>').join('');
+  syncHttpsRow();
 }
 
-function httpsOn() {
-  return $('#useHttps').checked && !!($('#domain').value || '').trim();
+function domainEntries() {
+  return Array.from(document.querySelectorAll('#domainList .domrow')).map((row) => ({
+    name: (row.querySelector('.dom-name').value || '').trim().toLowerCase(),
+    https: row.querySelector('.dom-https').checked
+  })).filter((d) => d.name);
+}
+
+function domainsOf() {
+  return domainEntries().map((d) => d.name);
+}
+
+function httpsOf(name) {
+  const d = domainEntries().find((x) => x.name === name);
+  return !!(d && d.https);
+}
+
+function anyHttps() {
+  return domainEntries().some((d) => d.https);
+}
+
+function syncHttpsRow() {
+  $('#emailRow').hidden = !anyHttps();
 }
 
 /* ================= 端口表 ================= */
@@ -147,13 +179,14 @@ const LEVEL_LABEL = { ok: '推荐', care: '谨慎', block: '禁止', unknown: '�
 
 function urlFor(p) {
   if (!p.on) return '—';
-  const dom = ($('#domain').value || '').trim();
+  // 该端口绑定的域名（下拉选）优先，其次全局第一个域名
+  const dom = p.dom || domainsOf()[0] || '';
   // 服务器地址可能填的是域名，优先用解析出来的 IP
   const host = S.vpsIp || ($('#vpsHost').value || '').trim() || '服务器IP';
   const port = p.pub || p.port;
   if (p.proto === 'udp') return 'udp://' + esc(dom || host) + ':' + port;
-  // 只有「填了域名 + 勾了 HTTPS」才用 https，其余一律 http
-  const scheme = httpsOn() ? 'https' : 'http';
+  // 只有「绑了域名且该域名启用了 HTTPS」才用 https，其余一律 http
+  const scheme = (dom && httpsOf(dom)) ? 'https' : 'http';
   const base = dom || host;
   return scheme + '://' + esc(base) + (String(port) === '443' ? '' : ':' + port);
 }
@@ -161,29 +194,46 @@ function urlFor(p) {
 function renderPorts() {
   const body = $('#portBody');
   if (!S.ports.length) {
-    body.innerHTML = '<tr><td colspan="7" class="empty">没有扫描到监听端口</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="empty">没有扫描到监听端口</td></tr>';
     return;
   }
+  const pool = domainEntries();
+  // 不绑域名时，用前面填的公网服务器地址（优先解析出的 IP）
+  const pubHost = S.vpsIp || ($('#vpsHost').value || '').trim() || '公网IP';
   body.innerHTML = S.ports.map((p) => {
     const blocked = p.level === 'block';
     const k = p.port + ':' + p.proto;
     const lvlBadge = (p.level === 'ok' || p.level === 'care')
       ? '<span class="lvl ' + esc(p.level) + '">' + esc(LEVEL_LABEL[p.level]) + '</span>'
       : '';
+    const manBadge = p.manual ? '<span class="lvl custom">自定义</span>' : '';
+    const opts = ['<option value="">http://' + esc(pubHost) + '</option>'].concat(pool.map((d) =>
+      '<option value="' + esc(d.name) + '"' + (p.dom === d.name ? ' selected' : '') + '>'
+      + esc(d.name) + (d.https ? '（HTTPS）' : '（HTTP）') + '</option>'
+    )).join('');
     return '<tr data-k="' + k + '" class="' + (blocked ? 'blocked' : '') + '">'
       + '<td class="c-chk"><input type="checkbox" data-act="on"'
       + (p.on ? ' checked' : '') + (blocked ? ' disabled' : '') + '></td>'
-      + '<td><div class="svc">' + lvlBadge + '<span class="nm" title="'
-      + esc(p.name) + '">' + esc(p.name) + '</span></div></td>'
+      + '<td><div class="svc">' + lvlBadge + manBadge + '<span class="nm" title="'
+      + esc(p.name) + '">' + esc(p.name) + '</span>'
+      + (p.manual ? '<span class="del" data-act="del" title="从列表移除这一行">×</span>' : '')
+      + '</div></td>'
       + '<td><span class="proc" title="' + esc(p.proc) + '">' + esc(p.proc || '—') + '</span></td>'
+      + '<td><input type="text" class="inp-ip" data-act="host" value="'
+      + esc(p.host || '127.0.0.1') + '"' + (p.on ? '' : ' disabled') + '></td>'
       + '<td class="num">' + p.port + '</td>'
-      + '<td><input type="number" min="1" max="65535" data-act="pub" value="'
-      + (p.pub || p.port) + '"' + (p.on ? '' : ' disabled') + '></td>'
       + '<td class="c-proto">' + esc(p.proto)
       + ((p.scheme === 'http' || p.scheme === 'https')
         ? '<i class="sch ' + esc(p.scheme) + '">' + esc(p.scheme) + '</i>' : '')
       + '</td>'
-      + '<td class="url">' + urlFor(p) + '</td></tr>';
+      + '<td class="c-dom"><select class="inp-dom" data-act="dom"'
+      + (p.on ? '' : ' disabled') + '>' + opts + '</select></td>'
+      + '<td><input type="number" min="1" max="65535" data-act="pub" value="'
+      + (p.pub || p.port) + '"' + (p.on ? '' : ' disabled') + '></td>'
+      + '<td class="c-hm"><input type="checkbox" data-act="hm"'
+      + (p.hm === 'origin' ? ' checked' : '') + (p.on ? '' : ' disabled')
+      + ' title="勾选：Host 用本地 IP:端口（源站只绑 IP 时用）；不勾：用访问域名"></td>'
+      + '</tr>';
   }).join('');
 }
 
@@ -205,7 +255,10 @@ async function loadPorts(force) {
         port: p.port, proto: p.proto, name: p.name, proc: p.proc, level: p.level,
         scheme: p.scheme || '',
         on: s ? !!s.on : !!p.on,
-        pub: s ? (s.public || s.port) : p.port
+        pub: s ? (s.public || s.port) : p.port,
+        host: s ? (s.host || '127.0.0.1') : '127.0.0.1',
+        hm: s ? (s.host_mode || 'auto') : 'auto',
+        dom: (s && s.domains && s.domains.length) ? s.domains[0] : ''
       };
     });
     saved.forEach((s) => {
@@ -213,7 +266,11 @@ async function loadPorts(force) {
       if (!S.ports.some((p) => (p.port + ':' + p.proto) === k)) {
         S.ports.push({
           port: s.port, proto: s.proto, name: s.name || '手动添加', proc: '',
-          level: 'unknown', on: !!s.on, pub: s.public || s.port
+          level: 'unknown', on: !!s.on, pub: s.public || s.port,
+          host: s.host || '127.0.0.1',
+          hm: s.host_mode || 'auto',
+          dom: (s.domains && s.domains.length) ? s.domains[0] : '',
+          manual: true
         });
       }
     });
@@ -221,7 +278,7 @@ async function loadPorts(force) {
     // 端口表是异步补上的，快照要跟着重算，否则会误报「配置已改动」
     if (!S.dirty) S.snap = snapOf(collect());
   } catch (e) {
-    $('#portBody').innerHTML = '<tr><td colspan="7" class="empty">扫描失败：'
+    $('#portBody').innerHTML = '<tr><td colspan="9" class="empty">扫描失败：'
       + esc(e.message) + '</td></tr>';
   }
 }
@@ -238,11 +295,14 @@ function collect() {
       keyfile: $('#vpsKey').value.trim(),
       password: $('#vpsPass').value
     },
-    domain: $('#domain').value.trim(),
+    domains: domainEntries(),
     email: $('#email').value.trim(),
-    use_https: $('#useHttps').checked,
+    use_https: anyHttps(),
     services: S.ports.filter((p) => p.on && p.level !== 'block').map((p) => ({
-      port: p.port, proto: p.proto, public: p.pub || p.port, name: p.name, on: true
+      port: p.port, proto: p.proto, public: p.pub || p.port, name: p.name, on: true,
+      host: p.host || '127.0.0.1',
+      host_mode: p.hm === 'origin' ? 'origin' : 'auto',
+      domains: p.dom ? [p.dom] : []
     }))
   };
 }
@@ -272,24 +332,35 @@ function validateStep(n) {
     return null;
   }
   if (n === 2) {
-    if (c.domain && !/^[0-9A-Za-z_.\-]+\.[A-Za-z]{2,}$/.test(c.domain)) {
-      return '域名格式不正确';
+    const items = domainEntries();
+    const seenD = {};
+    for (const d of items) {
+      if (!/^[0-9a-z_.\-]+\.[a-z]{2,}$/.test(d.name)) return '域名格式不正确：' + d.name;
+      if (seenD[d.name]) return '域名重复：' + d.name;
+      seenD[d.name] = 1;
     }
-    if (c.use_https) {
-      if (!c.domain) return '启用 HTTPS 需要填写域名';
-      if (!c.email) return '启用 HTTPS 需要填写证书邮箱';
-    }
+    if (anyHttps() && !c.email) return '启用 HTTPS 需要填写证书邮箱';
     return null;
   }
   if (n === 3) {
     if (!c.services.length) return '请至少勾选一个要发布的端口';
+    const pool = domainsOf();
     const seen = {};
     for (const s of c.services) {
-      if ([22, 80, 443, 7000, 7500].indexOf(s.public) >= 0) {
+      if ([22, 7000, 7500].indexOf(s.public) >= 0) {
         return '端口 ' + s.public + ' 不能作为公网端口（要留给服务器自身）';
       }
-      if (seen[s.public]) return '公网端口 ' + s.public + ' 重复了';
-      seen[s.public] = 1;
+      if (s.public !== 80 && s.public !== 443 && (s.public < 1024 || s.public > 65535)) {
+        return '公网端口 ' + s.public + ' 超出范围（80 / 443 / 1024-65535）';
+      }
+      const doms = (s.domains && s.domains.length) ? s.domains : pool;
+      if (s.public === 443) {
+        if (!doms.length) return '本地端口 ' + s.port + ' 用 443 发布时必须绑定域名';
+        if (!doms.every(httpsOf)) return '本地端口 ' + s.port + ' 用 443 发布时，域名必须先启用 HTTPS';
+      }
+      const key = s.public + '|' + doms.join(',');
+      if (seen[key]) return '公网端口 ' + s.public + '（域名 ' + (doms.join(',') || '未绑定') + '）重复了';
+      seen[key] = 1;
     }
     return null;
   }
@@ -537,7 +608,9 @@ function renderRuntime(d) {
   stTunnel.textContent = t.running ? ('运行中 (pid ' + t.pid + ')') : '已停止';
   stTunnel.className = 'sv ' + (t.running ? 'ok' : 'bad');
   $('#stUptime').textContent = t.running ? fmtUp(t.uptime) : '—';
-  $('#stDomain').textContent = d.domain || '未配置（HTTP）';
+  const dl = (d.domains || []).map((x) => (typeof x === 'string' ? x : (x && x.name) || '')).filter(Boolean);
+  const dn = dl.length || (d.domain ? 1 : 0);
+  $('#stDomain').textContent = dn ? (dn + ' 个') : '未配置（HTTP）';
   $('#stFrpPort').textContent = d.frp_port ? String(d.frp_port) : '部署后分配';
   $('#stHost').textContent = d.ip || d.host || '—';
   const ld = d.last_deploy || {};
@@ -735,22 +808,54 @@ function bind() {
   });
 
   $('#vpsAuth').addEventListener('change', syncAuthRows);
-  $('#useHttps').addEventListener('change', () => {
+  $('#vpsHost').addEventListener('input', () => {
+    S.vpsIp = '';   // 地址改了，旧的解析结果作废
+    renderPorts();
+    markDirty();
+  });
+
+  $('#btnAddDomain').addEventListener('click', () => {
+    renderDomains(domainEntries().concat([{ name: '', https: false }]));
+    renderPorts();
+    markDirty();
+  });
+  $('#domainList').addEventListener('input', () => {
     syncHttpsRow();
     renderPorts();
     markDirty();
   });
-  ['#domain', '#vpsHost'].forEach((sel) => {
-    $(sel).addEventListener('input', () => {
-      if (sel === '#vpsHost') S.vpsIp = '';   // 地址改了，旧的解析结果作废
+  $('#domainList').addEventListener('change', (ev) => {
+    if (ev.target.classList.contains('dom-https')) {
+      syncHttpsRow();
       renderPorts();
       markDirty();
-    });
+    }
+  });
+  $('#domainList').addEventListener('click', (ev) => {
+    if (!ev.target.classList.contains('dom-del')) return;
+    const row = ev.target.closest('.domrow');
+    if (!row) return;
+    const idx = parseInt(row.dataset.i, 10);
+    const list = domainEntries();
+    list.splice(idx, 1);
+    renderDomains(list.length ? list : [{ name: '', https: false }]);
+    renderPorts();
+    markDirty();
   });
   ['#vpsPort', '#vpsUser', '#vpsKey', '#vpsFamily', '#vpsPass',
     '#email'].forEach((sel) => {
     $(sel).addEventListener('input', markDirty);
     $(sel).addEventListener('change', markDirty);
+  });
+
+  $('#portBody').addEventListener('click', (ev) => {
+    if (ev.target.dataset.act !== 'del') return;
+    const tr = ev.target.closest('tr[data-k]');
+    if (!tr) return;
+    const k = tr.dataset.k;
+    S.ports = S.ports.filter((p) => (p.port + ':' + p.proto) !== k);
+    renderPorts();
+    markDirty();
   });
 
   $('#portBody').addEventListener('change', (ev) => {
@@ -764,6 +869,13 @@ function bind() {
     } else if (ev.target.dataset.act === 'pub') {
       const n = parseInt(ev.target.value, 10);
       p.pub = (n >= 1 && n <= 65535) ? n : p.port;
+      renderPorts();
+    } else if (ev.target.dataset.act === 'host') {
+      p.host = (ev.target.value || '').trim() || '127.0.0.1';
+    } else if (ev.target.dataset.act === 'hm') {
+      p.hm = ev.target.checked ? 'origin' : 'auto';
+    } else if (ev.target.dataset.act === 'dom') {
+      p.dom = ev.target.value || '';
       renderPorts();
     }
     markDirty();
@@ -782,24 +894,25 @@ function bind() {
   $('#btnAdd').addEventListener('click', () => {
     const port = parseInt($('#addPort').value, 10);
     const proto = $('#addProto').value;
+    const host = ($('#addHost').value || '').trim() || '127.0.0.1';
     const name = ($('#addName').value || '').trim() || ('手动:' + port);
     if (!(port >= 1 && port <= 65535)) return toast('端口不合法', 'err');
     const k = port + ':' + proto;
     if (S.ports.some((p) => (p.port + ':' + p.proto) === k)) return toast('该端口已存在', 'err');
     S.ports.push({
       port: port, proto: proto, name: name, proc: '', level: 'unknown',
-      on: true, pub: port
+      on: true, pub: port, host: host, hm: 'auto', dom: '', manual: true
     });
     $('#addPort').value = '';
     $('#addName').value = '';
+    $('#addHost').value = '';
     renderPorts();
     markDirty();
   });
-  $('#addName').addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') { ev.preventDefault(); $('#btnAdd').click(); }
-  });
-  $('#addPort').addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') { ev.preventDefault(); $('#btnAdd').click(); }
+  ['#addName', '#addHost', '#addPort'].forEach((sel) => {
+    $(sel).addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); $('#btnAdd').click(); }
+    });
   });
 
   $('#btnReloadPage').addEventListener('click', () => location.reload());
@@ -816,7 +929,6 @@ function bind() {
   $('#btnStop').addEventListener('click', () => tunnel('stop', 'Stop'));
   $('#btnRestart').addEventListener('click', () => tunnel('restart', 'Restart'));
   $('#btnRemove').addEventListener('click', removeService);
-  $('#btnApply').addEventListener('click', startDeploy);
 
   $('#btnCancel').addEventListener('click', async () => {
     try {

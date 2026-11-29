@@ -174,12 +174,41 @@ select.input{cursor:pointer}
 .lvl.ok{color:var(--ok);border-color:#82D8B2;background:rgba(0,158,97,.10)}
 .lvl.care{color:var(--warn);border-color:#F3CA92;background:rgba(224,108,0,.08)}
 .lvl.block{color:var(--danger);border-color:#F1B1A4;background:rgba(219,56,44,.08)}
+.lvl.custom{color:var(--accent);border-color:#B9D2FF;background:rgba(0,102,255,.08)}
 .proc{color:var(--fg2);font-size:12px;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;display:block;max-width:110px}
 .num{font-variant-numeric:tabular-nums}
 .ptable input[type=number]{width:74px;background:var(--bg3);border:1px solid var(--line);
   color:var(--fg);border-radius:6px;padding:4px 6px;font-size:12px;outline:none}
 .ptable input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+.ptable input[type=text]{width:108px;background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12px;color:var(--fg)}
+.ptable select{background:var(--bg3);border:1px solid var(--line);border-radius:6px;padding:2px 4px;font-size:12px;color:var(--fg)}
+.ptable select.inp-dom{width:100%;min-width:208px;max-width:280px}
+.ptable select.inp-hm{width:108px}
+/* 公网IP/域名 列：放得下完整域名 + （HTTPS）后缀 */
+.ptable .c-dom{width:280px;white-space:nowrap}
+.ptable td.c-dom{width:280px}
+.ptable .c-hm{width:104px;white-space:nowrap;text-align:center}
+.ptable td.c-hm{text-align:center}
+/* 自定义/未扫描到的行：右侧小×，点了从列表移除 */
+.ptable .svc .del{margin-left:6px;color:var(--fg2);cursor:pointer;font-size:15px;line-height:1;padding:0 3px;border-radius:4px}
+.ptable .svc .del:hover{color:#e5484d;background:rgba(229,72,77,.1)}
+/* 域名列表：一行一个域名 + HTTPS 开关 */
+/* 域名列表：表头 + 一行一个域名 */
+.domhead{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg2);margin:2px 0 6px}
+.domhead span:first-child{flex:1;max-width:360px}
+.domhead span:nth-child(2){width:120px}
+.domhead span:last-child{width:58px}
+.domrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.domrow .dom-name{flex:1;max-width:360px}
+.domrow .chk{margin:0;padding-top:0;width:120px;white-space:nowrap}
+.tips3{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:6px}
+.tips3 .tipgrp{margin-top:0}
+.input.sm{max-width:110px}
+/* 证书邮箱：与域名输入同宽，说明文字小一号不抢视线 */
+.domemail{max-width:360px;margin-top:2px}
+.domemail>span{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.domemail .subreq{font-style:normal;font-size:11px;color:var(--fg2);opacity:.85}
 .ptable input:disabled{opacity:.4}
 .url{color:var(--fg2);font-size:12px;word-break:break-all}
 .url a{color:#0066FF;text-decoration:none}

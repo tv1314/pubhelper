@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import deploy
 import sshx
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.4.0"
 APP_NAME = "公网小助手"
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,47 +58,10 @@ def code_stale():
 
 # ---------------------------------------------------------------- 端口预设库
 # level: ok=建议发布 / care=谨慎 / block=禁止 / unknown=未识别
+# 只保留飞牛管理后台两条；其余端口靠 docker ps 映射自动识别，或手动添加。
 PORT_PRESETS = [
-    {"port": 80, "proto": "tcp", "name": "Web 80（服务器自用）", "level": "block", "on": False},
-    {"port": 443, "proto": "tcp", "name": "Web 443（服务器自用）", "level": "block", "on": False},
-    {"port": 7000, "proto": "tcp", "name": "frp 控制端口（服务器自用）", "level": "block", "on": False},
-    {"port": 8096, "proto": "tcp", "name": "飞牛影视 / Jellyfin", "level": "ok", "on": False},
-    {"port": 8920, "proto": "tcp", "name": "飞牛影视 / Jellyfin HTTPS", "level": "care", "on": False},
-    {"port": 5244, "proto": "tcp", "name": "OpenList / AList", "level": "ok", "on": False},
-    {"port": 8023, "proto": "tcp", "name": "tao-sync 同步", "level": "ok", "on": False},
-    {"port": 5005, "proto": "tcp", "name": "WebDAV (HTTP)", "level": "ok", "on": False},
-    {"port": 5006, "proto": "tcp", "name": "WebDAV (HTTPS)", "level": "care", "on": False},
-    {"port": 8200, "proto": "tcp", "name": "DLNA 媒体服务", "level": "ok", "on": False},
-    {"port": 32400, "proto": "tcp", "name": "Plex", "level": "ok", "on": False},
-    {"port": 8123, "proto": "tcp", "name": "Home Assistant", "level": "ok", "on": False},
-    {"port": 5700, "proto": "tcp", "name": "青龙面板", "level": "ok", "on": False},
-    {"port": 9000, "proto": "tcp", "name": "Portainer", "level": "ok", "on": False},
-    {"port": 8080, "proto": "tcp", "name": "qBittorrent WebUI", "level": "ok", "on": False},
-    {"port": 9091, "proto": "tcp", "name": "Transmission WebUI", "level": "ok", "on": False},
-    {"port": 6881, "proto": "tcp", "name": "BT 端口 (TCP)", "level": "ok", "on": False},
-    {"port": 6881, "proto": "udp", "name": "BT 端口 (UDP)", "level": "ok", "on": False},
-    {"port": 51413, "proto": "tcp", "name": "Transmission BT", "level": "ok", "on": False},
-    {"port": 51413, "proto": "udp", "name": "Transmission BT (UDP)", "level": "ok", "on": False},
     {"port": 5666, "proto": "tcp", "name": "飞牛管理后台 (HTTP)", "level": "care", "on": False},
     {"port": 5667, "proto": "tcp", "name": "飞牛管理后台 (HTTPS)", "level": "care", "on": False},
-    {"port": 22, "proto": "tcp", "name": "SSH", "level": "care", "on": False},
-    {"port": 8005, "proto": "tcp", "name": "飞牛影视后端（内部）", "level": "block", "on": False},
-    {"port": 9876, "proto": "tcp", "name": "ddns-go（内部工具）", "level": "block", "on": False},
-    {"port": 2019, "proto": "tcp", "name": "Clash 面板 zashboard", "level": "block", "on": False},
-    {"port": 9090, "proto": "tcp", "name": "Clash 面板", "level": "block", "on": False},
-    {"port": 9990, "proto": "tcp", "name": "fndesk（内部）", "level": "block", "on": False},
-    {"port": 445, "proto": "tcp", "name": "SMB 文件共享", "level": "block", "on": False},
-    {"port": 139, "proto": "tcp", "name": "SMB / NetBIOS", "level": "block", "on": False},
-    {"port": 111, "proto": "tcp", "name": "rpcbind", "level": "block", "on": False},
-    {"port": 2049, "proto": "tcp", "name": "NFS", "level": "block", "on": False},
-    {"port": 2375, "proto": "tcp", "name": "Docker API（明文）", "level": "block", "on": False},
-    {"port": 2376, "proto": "tcp", "name": "Docker API", "level": "block", "on": False},
-    {"port": 5432, "proto": "tcp", "name": "PostgreSQL（内部）", "level": "block", "on": False},
-    {"port": 5672, "proto": "tcp", "name": "RabbitMQ（内部）", "level": "block", "on": False},
-    {"port": 4369, "proto": "tcp", "name": "Erlang epmd（内部）", "level": "block", "on": False},
-    {"port": 25672, "proto": "tcp", "name": "RabbitMQ 集群（内部）", "level": "block", "on": False},
-    {"port": 1900, "proto": "udp", "name": "DLNA 发现", "level": "block", "on": False},
-    {"port": 5353, "proto": "udp", "name": "mDNS", "level": "block", "on": False},
 ]
 
 PRESET_MAP = {}
@@ -121,6 +84,7 @@ DEFAULT_CFG = {
         "family": "auto",
     },
     "domain": "",
+    "domains": [],
     "email": "",
     "use_https": False,
     "mode": "port",
@@ -392,32 +356,57 @@ def cached_ports(force=False):
     return data
 
 
-def build_ports():
-    """只返回「认得出 + 允许发布」的端口。
+def docker_ports():
+    """解析 docker ps，返回 {(端口, 协议): 容器名}。
 
-    未识别和禁止发布的一律不出现在列表里，避免干扰；
-    需要发布这些端口时用界面上的「手动添加」，并自行填写服务名。
+    只取宿主机映射端口（0.0.0.0:8096->8096/tcp 里的 8096）。
+    """
+    out = run_local(["docker", "ps", "--format", "{{.Names}}\t{{.Ports}}"])
+    res = {}
+    if not out:
+        return res
+    for line in out.splitlines():
+        if "\t" not in line:
+            continue
+        name, ports = line.split("\t", 1)
+        for part in ports.split(","):
+            m = re.search(r":(\d+)->\d+/(tcp|udp)", part.strip())
+            if m:
+                res.setdefault((int(m.group(1)), m.group(2)), name.strip())
+    return res
+
+
+def build_ports():
+    """返回可发布端口：内置预设 + Docker 容器映射的端口。
+
+    其他未识别端口不显示（避免列表过长），需要时用「手动添加」。
     """
     found = scan_ports()
+    dports = docker_ports()
     items = []
     for (port, proto), v in found.items():
-        pre = PRESET_MAP.get((port, proto))
-        if not pre:
-            continue                      # 未识别：不显示
-        if pre.get("level") == "block":
-            continue                      # 禁止：不显示
+        pre = PRESET_MAP.get((port, proto)) or {}
+        # 明确禁止发布的端口（SSH / frp 控制口 / frp 面板）不列出，避免误勾
+        if pre.get("level") == "block" or port in deploy.RESERVED_PUBLIC:
+            continue
+        dname = dports.get((port, proto))
+        if not pre and not dname:
+            continue                      # 未识别且不是 Docker 映射端口 → 不显示
+        known = bool(pre)
         # 等级按端口号划分：100 以下属系统保留端口 → 谨慎；100 及以上 → 推荐
-        lvl = "care" if port < 100 else "ok"
+        lvl = ("care" if port < 100 else "ok") if known else "ok"
+        name = pre.get("name") or ("%s（Docker）" % dname if dname else "%d/%s" % (port, proto))
         items.append({
             "port": port,
             "proto": proto,
             "bind": ",".join(sorted(x for x in set(v["bind"]) if x)),
             "public": bool(v["public"]),
             "proc": ", ".join(sorted(set(v["proc"]))[:3]),
-            "name": pre.get("name") or "",
+            "name": name,
             "level": lvl,
             "on": bool(pre.get("on")),
-            "known": True,
+            "known": known,
+            "src": "preset" if known else "docker",
         })
     # 探测每个 HTTP 类端口说的是 http 还是 https，供部署时决定回源协议
     tcp = [i for i in items if i["proto"] == "tcp"]
@@ -436,7 +425,8 @@ def build_ports():
     for i in items:
         i.setdefault("scheme", "" if i["proto"] == "udp" else "unknown")
 
-    items.sort(key=lambda x: (LEVEL_ORDER.get(x["level"], 2), x["port"]))
+    # 排序：预设 → Docker → 其它，各组内按端口号
+    items.sort(key=lambda x: (0 if x.get("src") == "preset" else 1, x["port"]))
     return items
 
 
@@ -757,6 +747,8 @@ class Handler(BaseHTTPRequestHandler):
                 "version": APP_VERSION,
                 "deployed": bool(c.get("installed")),
                 "domain": c.get("domain") or "",
+                "domains": c.get("domains") or ([{"name": c["domain"], "https": bool(c.get("use_https"))}]
+                                                if c.get("domain") else []),
                 "host": vps.get("host") or "",
                 "ip": vps.get("ip") or "",
                 "frp_port": c.get("frp_port") or 0,
@@ -857,10 +849,29 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(pw, str) and pw and not vps.get("password_keep"):
                 STORE.set_password(pw)
 
-            dom = (body.get("domain") or "").strip()
-            if dom and not re.match(r"^[0-9A-Za-z_.\-]+\.[A-Za-z]{2,}$", dom):
-                return "域名格式不正确，例如 nas.example.com"
-            c["domain"] = dom
+            raw = body.get("domains")
+            if isinstance(raw, str):
+                raw = re.split(r"[,，\s]+", raw)
+            if not isinstance(raw, list):
+                raw = [body.get("domain") or ""]
+            default_https = bool(body.get("use_https", c.get("use_https", False)))
+            clean, seen = [], set()
+            for it in raw:
+                if isinstance(it, dict):
+                    name = str(it.get("name") or "").strip().lower()
+                    use = bool(it.get("https", default_https))
+                else:
+                    name = str(it).strip().lower()
+                    use = default_https
+                if not name or name in seen:
+                    continue
+                if not re.match(r"^[0-9a-z_.\-]+\.[a-z]{2,}$", name):
+                    return "域名格式不正确：%s（例如 nas.example.com）" % name
+                seen.add(name)
+                clean.append({"name": name, "https": use})
+            c["domains"] = clean
+            c["domain"] = clean[0]["name"] if clean else ""
+            c["use_https"] = any(x["https"] for x in clean)
             c["email"] = (body.get("email") or "").strip()
             c["use_https"] = bool(body.get("use_https", c.get("use_https", False)))
             if body.get("mode") in ("port", "subdomain"):
@@ -880,6 +891,13 @@ class Handler(BaseHTTPRequestHandler):
                     svc.append({"port": lp, "public": pp,
                                 "proto": "udp" if s.get("proto") == "udp" else "tcp",
                                 "name": str(s.get("name") or "")[:64],
+                                "host": (str(s.get("host") or "127.0.0.1").strip() or "127.0.0.1")[:64],
+                                "host_mode": (str(s.get("host_mode") or "auto").strip()
+                                              if str(s.get("host_mode") or "auto").strip()
+                                              in ("auto", "noport", "origin") else "auto"),
+                                "domains": [str(d).strip().lower()
+                                            for d in (s.get("domains") or [])
+                                            if isinstance(d, str) and str(d).strip()][:8],
                                 "on": bool(s.get("on"))})
                 c["services"] = svc
             c["direct_expose"] = bool(body.get("direct_expose", c["direct_expose"]))

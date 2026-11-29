@@ -38,7 +38,7 @@
 
 <div class="restartbar" id="restartBar" hidden>
   <span>检测到后端代码已更新，<b>需在应用中心重启本应用</b>后才会生效（当前运行的仍是旧版本）。</span>
-  <button class="btn small" id="btnReloadPage">重新加载页面</button>
+  <button class="btn" id="btnReloadPage">重新加载页面</button>
 </div>
 
 <main class="wrap">
@@ -101,49 +101,33 @@
     <div class="card">
       <div class="cardhead">
         <h2>域名与证书</h2>
-        <span class="hint">留空则只用 http://IP:端口 访问</span>
+        <div class="cardtools">
+          <button class="btn ghost" id="btnAddDomain" type="button">＋ 添加域名</button>
+        </div>
       </div>
-      <div class="grid">
-        <label class="field">
-          <span>域名</span>
-          <input class="input" id="domain" placeholder="nas.example.com" autocomplete="off">
-        </label>
-        <label class="chk">
-          <input type="checkbox" id="useHttps">
-          <span>启用 HTTPS 证书</span>
-        </label>
-      </div>
-      <div class="grid" id="emailRow" hidden>
-        <label class="field">
-          <span>证书邮箱</span>
+      <div class="domhead"><span>域名</span><span>HTTPS</span><span></span></div>
+      <div id="domainList"></div>
+      <div id="emailRow" hidden>
+        <label class="field domemail">
+          <span>证书邮箱 <em class="subreq">启用 HTTPS 时必填，用于证书到期提醒</em></span>
           <input class="input" id="email" placeholder="you@example.com" autocomplete="off">
         </label>
       </div>
       <div class="notice tips" id="domainNotice">
-        <b class="ntitle">温馨提示</b>
-
-        <div class="tipgrp">
-          <span class="tipname">① 纯 IP 访问</span>
-          <ul>
-            <li>域名留空，访问地址为 <b>http://IP:端口</b></li>
-            <li>不申请证书，配置最简单，适合内网或临时使用</li>
-          </ul>
-        </div>
-
-        <div class="tipgrp">
-          <span class="tipname">② 域名访问</span>
-          <ul>
-            <li>填了域名但未勾选 HTTPS，访问地址为 <b>http://域名:端口</b></li>
-            <li>仍然是明文传输，登录密码有被截获的风险</li>
-          </ul>
-        </div>
-
-        <div class="tipgrp">
-          <span class="tipname">③ 安全域名访问（HTTPS）</span>
-          <ul>
-            <li>填域名并勾选「启用 HTTPS」，访问地址为 <b>https://域名:端口</b></li>
-            <li>自动申请并续期证书，全程加密</li>
-          </ul>
+        <b class="ntitle">三种访问方式</b>
+        <div class="tips3">
+          <div class="tipgrp">
+            <span class="tipname">① 纯 IP</span>
+            <ul><li>不填域名，<b>http://IP:端口</b></li><li>不签证书，最简单</li></ul>
+          </div>
+          <div class="tipgrp">
+            <span class="tipname">② 域名 + HTTP</span>
+            <ul><li>填域名、不开 HTTPS，<b>http://域名:端口</b></li><li>明文传输，密码有被截获风险</li></ul>
+          </div>
+          <div class="tipgrp">
+            <span class="tipname">③ 域名 + HTTPS</span>
+            <ul><li>填域名并勾选 HTTPS，<b>https://域名</b></li><li>自动申请并续期证书</li></ul>
+          </div>
         </div>
       </div>
 
@@ -165,9 +149,9 @@
       <div class="cardhead">
         <h2>端口配置</h2>
         <div class="cardtools">
-          <button class="btn ghost small" id="btnScanPorts" title="重新扫描本机监听端口">刷新端口</button>
-          <button class="btn ghost small" id="btnPickOk">只选推荐</button>
-          <button class="btn ghost small" id="btnClear">全不选</button>
+          <button class="btn ghost" id="btnScanPorts" title="重新扫描本机监听端口">刷新端口</button>
+          <button class="btn ghost" id="btnPickOk">只选推荐</button>
+          <button class="btn ghost" id="btnClear">全不选</button>
         </div>
       </div>
       <div class="tablewrap">
@@ -177,26 +161,29 @@
               <th class="c-chk">发布</th>
               <th>服务</th>
               <th class="c-proc">进程</th>
-              <th class="c-num">本地</th>
-              <th class="c-num">公网</th>
+              <th>本地 IP</th>
+              <th class="c-num">本地端口</th>
               <th class="c-proto">协议</th>
-              <th>访问地址</th>
+              <th class="c-dom">公网IP/域名</th>
+              <th class="c-num">公网端口</th>
+              <th class="c-hm">本地Host头</th>
             </tr>
           </thead>
           <tbody id="portBody">
-            <tr><td colspan="7" class="empty">正在扫描本机端口…</td></tr>
+            <tr><td colspan="9" class="empty">正在扫描本机端口…</td></tr>
           </tbody>
         </table>
       </div>
       <div class="row">
-        <input class="input mid" id="addPort" type="number" min="1" max="65535" placeholder="端口">
-        <select class="input tiny" id="addProto">
-          <option value="tcp">tcp</option>
-          <option value="udp">udp</option>
-        </select>
         <input class="input mid" id="addName" placeholder="服务名（可选）" autocomplete="off">
-        <button class="btn ghost small" id="btnAdd">添加</button>
-
+        <input class="input mid" id="addHost" placeholder="本地 IP（默认 127.0.0.1）" autocomplete="off">
+        <input class="input mid sm" id="addPort" type="number" min="1" max="65535" placeholder="端口">
+        <select class="input tiny" id="addProto">
+          <option value="tcp">TCP</option>
+          <option value="udp">UDP</option>
+        </select>
+        <button class="btn ghost" id="btnAdd">添加</button>
+      </div>
       <div class="notice gray">
         <b class="ntitle">源站怎么拿到访客真实 IP</b>
         <ul>
@@ -207,7 +194,6 @@
           <li>源站自带 nginx：加 <b>set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;</b></li>
         </ul>
       </div>
-      </div>
     </div>
 
   </section>
@@ -216,15 +202,14 @@
   <section class="pane" data-pane="4" hidden>
 
     <div class="banner" id="dirtyBanner" hidden>
-      <span>配置已改动，尚未下发到服务器。</span>
-      <button class="btn small" id="btnApply">应用变更</button>
+      <span>配置已改动，尚未下发到服务器 —— 点右下角「应用变更并重部署」</span>
     </div>
 
     <div class="card" id="deployCard">
       <div class="cardhead">
         <h2>部署</h2>
         <div class="cardtools">
-          <button class="btn ghost small" id="btnCancel" hidden>取消</button>
+          <button class="btn ghost" id="btnCancel" hidden>取消</button>
         </div>
       </div>
       <div class="steps" id="deploySteps">
